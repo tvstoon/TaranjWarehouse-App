@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                QFrame, QGridLayout)
 from PySide6.QtCore import Qt
-from services.inventory import InventoryService
+from services.inventory import InventoryService  # <--- این خط باید بالای فایل باشه
 from utils.pdate import PersianDate
 
 
@@ -95,8 +95,7 @@ class DashboardPage(QWidget):
                     value_label.setText(PersianDate.to_persian_digits(str(value)))
         
         # Update recent activity
-        from services.inventory import InventoryService
-        recent_txs = InventoryService.get_transactions()[:5]
+        recent_txs = InventoryService.get_transactions()[:5]  # <--- این خط اصلاح شد
         
         activity_text = ''
         for tx in recent_txs:
