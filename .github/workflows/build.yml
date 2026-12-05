@@ -3,8 +3,6 @@ name: Build Windows Executable
 on:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -27,7 +25,7 @@ jobs:
     
     - name: Build executable
       run: |
-        pyinstaller --onefile --windowed --name TaranjWarehouse --icon assets/logo.ico --add-data "assets;assets" --collect-all pyzbar main.py
+        pyinstaller --onefile --windowed --name TaranjWarehouse --icon assets/logo.ico --add-data "assets;assets" --add-data "database;database" --add-data "ui;ui" --add-data "utils;utils" --add-data "services;services" --collect-all pyzbar main.py
     
     - name: Upload artifact
       uses: actions/upload-artifact@v4
