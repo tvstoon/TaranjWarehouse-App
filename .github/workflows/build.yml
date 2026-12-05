@@ -30,7 +30,7 @@ jobs:
         pyinstaller --onefile --windowed --name TaranjWarehouse --icon assets/logo.ico --add-data "assets;assets" main.py
     
     - name: Upload artifact
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: TaranjWarehouse-Windows
         path: dist/TaranjWarehouse.exe
