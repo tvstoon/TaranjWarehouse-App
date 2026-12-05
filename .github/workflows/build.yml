@@ -27,7 +27,7 @@ jobs:
     
     - name: Build executable
       run: |
-        pyinstaller --onefile --windowed --name TaranjWarehouse --icon assets/logo.ico --add-data "assets;assets" main.py
+        pyinstaller --onefile --windowed --name TaranjWarehouse --icon assets/logo.ico --add-data "assets;assets" --collect-all pyzbar main.py
     
     - name: Upload artifact
       uses: actions/upload-artifact@v4
