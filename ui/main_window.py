@@ -1,156 +1,193 @@
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-                               QPushButton, QLabel, QStackedWidget, QFrame)
+                               QPushButton, QLabel, QStackedWidget, QFrame, QSplitter)
 from PySide6.QtCore import Qt
-
+from ui.theme import Theme
 from ui.pages.dashboard import DashboardPage
 from ui.pages.items import ItemsPage
 from ui.pages.move import MovePage
 from ui.pages.transactions import TransactionsPage
 from ui.pages.reports import ReportsPage
 from ui.pages.settings import SettingsPage
-from ui.theme import Theme
 
 
 class MainWindow(QMainWindow):
-    """Main application window with sidebar navigation"""
-    
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('انبارداری ترنج')
-        self.setMinimumSize(1200, 700)
+        self.setWindowTitle('سیستم مدیریت انبار ترنج')
+        self.setMinimumSize(1280, 720)
+        self.setLayoutDirection(Qt.RightToLeft)
         
-        # Central widget
         central = QWidget()
         self.setCentralWidget(central)
-        
-        # Main layout
         main_layout = QHBoxLayout(central)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         
-        # Sidebar
-        self.sidebar = self.create_sidebar()
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
         
-        # Content area
-        self.content_stack = QStackedWidget()
+        sidebar = self.create_sidebar()
         
-        # Create pages
-        self.pages = {
-            'dashboard': DashboardPage(),
-            'items': ItemsPage(),
-            'receive': MovePage(is_out=False),
-            'issue': MovePage(is_out=True),
-            'transactions': TransactionsPage(),
-            'reports': ReportsPage(),
-            'settings': SettingsPage(self),
-        }
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
         
-        for page in self.pages.values():
-            self.content_stack.addWidget(page)
+        top_bar = self.create_top_bar()
+        content_layout.addWidget(top_bar)
         
-        # Add to main layout
-        main_layout.addWidget(self.sidebar)
-        main_layout.addWidget(self.content_stack, stretch=1)
+        self.page_stack = QStackedWidget()
+        content_layout.addWidget(self.page_stack)
         
-        # Show dashboard by default
-        self.show_page('dashboard')
+        self.add_pages()
+        
+        splitter.addWidget(content)
+        splitter.addWidget(sidebar)
+        splitter.setStretchFactor(0, 1)
+        splitter.setSizes([1000, 220])
+        
+        main_layout.addWidget(splitter)
+        self.show_page(0)
     
     def create_sidebar(self) -> QWidget:
-        """Create sidebar with navigation buttons"""
         sidebar = QFrame()
         sidebar.setProperty('class', 'sidebar')
-        # فاصله اضافه اینجا برداشته شد
-        sidebar.setStyleSheet('''
-            QFrame[class="sidebar"] {
-                background-color: rgba(255, 255, 255, 0.05);
-                border-right: 1px solid rgba(255, 255, 255, 0.10);
-                min-width: 220px;
-                max-width: 220px;
-            }
-            QPushButton {
-                text-align: right;
-                padding: 14px 20px;
-                margin: 4px 10px;
-                border: 1px solid transparent;
-                border-radius: 10px;
-                background-color: transparent;
-                color: rgba(255, 255, 255, 0.80);
-                font-size: 11pt;
-                font-weight: 500;
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 255, 255, 0.08);
-                color: white;
-            }
-            QPushButton:checked {
-                background-color: rgba(255, 255, 255, 0.12);
-                border: 1px solid rgba(255, 255, 255, 0.20);
-                color: white;
-            }
-        ''')
+        sidebar.setMinimumWidth(200)
+        sidebar.setMaximumWidth(280)
         
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(0, 20, 0, 0)
-        layout.setSpacing(5)
+        layout.setContentsMargins(12, 20, 12, 20)
+        layout.setSpacing(8)
         
-        # Logo/Title
-        title = QLabel('انبارداری ترنج')
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet('color: white; font-size: 18pt; font-weight: bold; padding: 20px;')
-        layout.addWidget(title)
+        brand_frame = QFrame()
+        brand_layout = QVBoxLayout(brand_frame)
+        brand_layout.setContentsMargins(12, 0, 12, 20)
         
-        # Navigation buttons
+        app_title = QLabel('سیستم انبارداری')
+        app_title.setStyleSheet('font-size: 18pt; font-weight: 700; color: #FFFFFF; padding: 8px 0;')
+        app_subtitle = QLabel('ترنج')
+        app_subtitle.setStyleSheet('font-size: 11pt; color: rgba(255, 255, 255, 0.60);')
+        
+        brand_layout.addWidget(app_title, alignment=Qt.AlignRight)
+        brand_layout.addWidget(app_subtitle, alignment=Qt.AlignRight)
+        layout.addWidget(brand_frame)
+        
+        separator = QFrame()
+        separator.setFrameShape(QFrame.HLine)
+        separator.setStyleSheet(f'background-color: {Theme.DARK_BORDER}; max-height: 1px;')
+        layout.addWidget(separator)
+        layout.addSpacing(10)
+        
+        self.nav_buttons = []
+        
+        # لیست منوها رو درست کردم (خروج کالا هم اضافه شد)
         nav_items = [
-            ('dashboard', 'داشبورد'),
-            ('items', 'کالاها و قطعات'),
-            ('receive', 'ورود کالا'),
-            ('issue', 'خروج کالا'),
-            ('transactions', 'لیست تراکنش‌ها'),
-            ('reports', 'گزارش‌گیری'),
-            ('settings', 'تنظیمات'),
+            ('داشبورد', ''),
+            ('کالاها و قطعات', ''),
+            ('ورود کالا', ''),
+            ('خروج کالا', ''),
+            ('تاریخچه تراکنش‌ها', ''),
+            ('گزارشات', ''),
+            ('تنظیمات', '')
         ]
         
-        self.nav_buttons = {}
-        
-        for page_id, label in nav_items:
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            btn.clicked.connect(lambda checked, p=page_id: self.show_page(p))
+        for i, (text, icon) in enumerate(nav_items):
+            btn = QPushButton(text)
+            btn.setStyleSheet('''
+                QPushButton {
+                    background-color: transparent;
+                    color: rgba(255, 255, 255, 0.80);
+                    border: none;
+                    border-radius: 8px;
+                    padding: 14px 16px;
+                    text-align: right;
+                    font-size: 11pt;
+                    font-weight: 500;
+                }
+                QPushButton:hover {
+                    background-color: rgba(15, 76, 92, 0.30);
+                    color: #FFFFFF;
+                }
+                QPushButton[active="true"] {
+                    background-color: #0F4C5C;
+                    color: #FFFFFF;
+                    font-weight: 600;
+                }
+            ''')
+            btn.clicked.connect(lambda checked, idx=i: self.show_page(idx))
+            btn.setProperty('active', 'false')
             layout.addWidget(btn)
-            self.nav_buttons[page_id] = btn
+            self.nav_buttons.append(btn)
         
         layout.addStretch()
         
-        # About button at bottom
-        about_btn = QPushButton('درباره')
-        about_btn.clicked.connect(self.show_about)
-        layout.addWidget(about_btn)
+        theme_btn = QPushButton('تغییر تم (روشن/تیره)')
+        theme_btn.setStyleSheet('''
+            QPushButton {
+                background-color: rgba(255, 255, 255, 0.05);
+                color: rgba(255, 255, 255, 0.70);
+                border: 1px solid rgba(255, 255, 255, 0.10);
+                border-radius: 8px;
+                padding: 12px 16px;
+                text-align: right;
+                font-size: 10pt;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.10);
+                color: #FFFFFF;
+            }
+        ''')
+        theme_btn.clicked.connect(self.toggle_theme)
+        layout.addWidget(theme_btn)
         
         return sidebar
     
-    def show_page(self, page_id: str):
-        """Switch to specified page"""
-        if page_id in self.pages:
-            # Update button states
-            for pid, btn in self.nav_buttons.items():
-                btn.setChecked(pid == page_id)
-                
-            page = self.pages[page_id]
-            self.content_stack.setCurrentWidget(page)
-            
-            # Refresh page if it has a refresh method
-            if hasattr(page, 'refresh'):
-                page.refresh()
+    def create_top_bar(self) -> QWidget:
+        top_bar = QFrame()
+        top_bar.setStyleSheet(f'''
+            QFrame {{
+                background-color: transparent;
+                border-bottom: 1px solid {Theme.DARK_BORDER};
+                padding: 16px 24px;
+            }}
+        ''')
+        
+        layout = QHBoxLayout(top_bar)
+        layout.setContentsMargins(24, 16, 24, 16)
+        
+        self.page_title_label = QLabel('داشبورد')
+        self.page_title_label.setProperty('class', 'subtitle')
+        
+        layout.addWidget(self.page_title_label)
+        layout.addStretch()
+        
+        return top_bar
     
-    def show_about(self):
-        """Show about dialog"""
-        from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(
-            self,
-            'درباره',
-            'نرم‌افزار مدیریت انبار قطعات کامپیوتری\n\n'
-            'نسخه: 2.0.0 (Python)\n'
-            'سازنده اصلی: سمیار سیروسیان\n'
-            'تماس: 09928995491\n\n'
-            'تبدیل از C# به Python با PySide6'
-        )
+    def add_pages(self):
+        # اینجا پارامترها رو درست کردم که کرش نکنه
+        self.page_stack.addWidget(DashboardPage())
+        self.page_stack.addWidget(ItemsPage())
+        self.page_stack.addWidget(MovePage(is_out=False)) # ورود کالا
+        self.page_stack.addWidget(MovePage(is_out=True))  # خروج کالا
+        self.page_stack.addWidget(TransactionsPage())
+        self.page_stack.addWidget(ReportsPage())
+        self.page_stack.addWidget(SettingsPage(self))     # نیاز به self داشت
+    
+    def show_page(self, index: int):
+        self.page_stack.setCurrentIndex(index)
+        
+        for i, btn in enumerate(self.nav_buttons):
+            btn.setProperty('active', 'true' if i == index else 'false')
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        
+        titles = ['داشبورد', 'کالاها و قطعات', 'ورود کالا', 'خروج کالا', 'تاریخچه تراکنش‌ها', 'گزارشات', 'تنظیمات']
+        if 0 <= index < len(titles):
+            self.page_title_label.setText(titles[index])
+        
+        current_page = self.page_stack.currentWidget()
+        if hasattr(current_page, 'refresh'):
+            current_page.refresh()
+    
+    def toggle_theme(self):
+        from PySide6.QtWidgets import QApplication
+        Theme.toggle_theme(QApplication.instance())
