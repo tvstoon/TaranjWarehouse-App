@@ -82,7 +82,7 @@ def main():
     app.setLayoutDirection(Qt.RightToLeft)
     
     # Apply theme
-    Theme.apply_light_theme(app)
+    Theme.apply_dark_theme(app)
     
     # Install global Enter key filter
     enter_filter = EnterKeyFilter()
