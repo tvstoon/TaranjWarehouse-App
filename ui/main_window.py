@@ -1,7 +1,6 @@
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-                               QPushButton, QLabel, QStackedWidget, QFrame, QSplitter)
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QIcon
+                               QPushButton, QLabel, QStackedWidget, QFrame)
+from PySide6.QtCore import Qt
 
 from ui.pages.dashboard import DashboardPage
 from ui.pages.items import ItemsPage
@@ -30,7 +29,7 @@ class MainWindow(QMainWindow):
         main_layout.setSpacing(0)
         
         # Sidebar
-        sidebar = self.create_sidebar()
+        self.sidebar = self.create_sidebar()
         
         # Content area
         self.content_stack = QStackedWidget()
@@ -50,7 +49,7 @@ class MainWindow(QMainWindow):
             self.content_stack.addWidget(page)
         
         # Add to main layout
-        main_layout.addWidget(sidebar)
+        main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.content_stack, stretch=1)
         
         # Show dashboard by default
@@ -60,23 +59,34 @@ class MainWindow(QMainWindow):
         """Create sidebar with navigation buttons"""
         sidebar = QFrame()
         sidebar.setProperty('class', 'sidebar')
-        sidebar.setStyleSheet(f'''
-            QFrame[class="sidebar"] {{
-                background-color: {Theme.PRIMARY};
-                min-width: 200px;
-                max-width: 200px;
-            }}
-            QPushButton {{
+        # فاصله اضافه اینجا برداشته شد
+        sidebar.setStyleSheet('''
+            QFrame[class="sidebar"] {
+                background-color: rgba(255, 255, 255, 0.05);
+                border-right: 1px solid rgba(255, 255, 255, 0.10);
+                min-width: 220px;
+                max-width: 220px;
+            }
+            QPushButton {
                 text-align: right;
-                padding: 15px 20px;
-                border: none;
-                border-radius: 0;
+                padding: 14px 20px;
+                margin: 4px 10px;
+                border: 1px solid transparent;
+                border-radius: 10px;
+                background-color: transparent;
+                color: rgba(255, 255, 255, 0.80);
+                font-size: 11pt;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 255, 255, 0.08);
                 color: white;
-                font-size: 12pt;
-            }}
-            QPushButton:hover {{
-                background-color: {Theme.PRIMARY_DARK};
-            }}
+            }
+            QPushButton:checked {
+                background-color: rgba(255, 255, 255, 0.12);
+                border: 1px solid rgba(255, 255, 255, 0.20);
+                color: white;
+            }
         ''')
         
         layout = QVBoxLayout(sidebar)
@@ -100,10 +110,14 @@ class MainWindow(QMainWindow):
             ('settings', 'تنظیمات'),
         ]
         
+        self.nav_buttons = {}
+        
         for page_id, label in nav_items:
             btn = QPushButton(label)
+            btn.setCheckable(True)
             btn.clicked.connect(lambda checked, p=page_id: self.show_page(p))
             layout.addWidget(btn)
+            self.nav_buttons[page_id] = btn
         
         layout.addStretch()
         
@@ -117,6 +131,10 @@ class MainWindow(QMainWindow):
     def show_page(self, page_id: str):
         """Switch to specified page"""
         if page_id in self.pages:
+            # Update button states
+            for pid, btn in self.nav_buttons.items():
+                btn.setChecked(pid == page_id)
+                
             page = self.pages[page_id]
             self.content_stack.setCurrentWidget(page)
             
