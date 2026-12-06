@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QTableWidget, QTableWidgetItem, QLineEdit, QLabel,
                                QDialog, QFormLayout, QComboBox, QSpinBox, QTextEdit,
-                               QMessageBox, QFileDialog)
+                               QMessageBox, QFileDialog, QHeaderView, QFrame)
 from PySide6.QtCore import Qt
 from datetime import datetime
 from database.db import Database
@@ -12,13 +12,115 @@ from utils.pdate import PersianDate
 import pandas as pd
 
 
+class QuickActionWidget(QWidget):
+    """ویجت دکمه‌های افزایش و کاهش سریع موجودی"""
+    def __init__(self, item_id, item_name, current_qty, parent_callback):
+        super().__init__()
+        self.item_id = item_id
+        self.item_name = item_name
+        self.current_qty = current_qty
+        self.parent_callback = parent_callback
+        
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 0, 4, 0)
+        layout.setSpacing(4)
+        
+        # دکمه کاهش
+        minus_btn = QPushButton('−')
+        minus_btn.setToolTip('کاهش موجودی')
+        minus_btn.setFixedSize(28, 28)
+        minus_btn.setStyleSheet('''
+            QPushButton {
+                font-size: 16pt; font-weight: bold;
+                background-color: rgba(214, 69, 69, 0.15);
+                border: 1px solid rgba(214, 69, 69, 0.30);
+                color: #D64545; border-radius: 4px;
+            }
+            QPushButton:hover {
+                background-color: rgba(214, 69, 69, 0.25);
+                border-color: #D64545;
+            }
+        ''')
+        minus_btn.clicked.connect(self.decrease_stock)
+        
+        # دکمه افزایش
+        plus_btn = QPushButton('+')
+        plus_btn.setToolTip('افزایش موجودی')
+        plus_btn.setFixedSize(28, 28)
+        plus_btn.setStyleSheet('''
+            QPushButton {
+                font-size: 16pt; font-weight: bold;
+                background-color: rgba(46, 158, 107, 0.15);
+                border: 1px solid rgba(46, 158, 107, 0.30);
+                color: #2E9E6B; border-radius: 4px;
+            }
+            QPushButton:hover {
+                background-color: rgba(46, 158, 107, 0.25);
+                border-color: #2E9E6B;
+            }
+        ''')
+        plus_btn.clicked.connect(self.increase_stock)
+        
+        layout.addWidget(minus_btn)
+        layout.addWidget(plus_btn)
+    
+    def increase_stock(self):
+        """افزایش موجودی با ثبت تراکنش واقعی"""
+        try:
+            lines = [(self.item_id, 1)]
+            success, error, _ = InventoryService.register_transactions(
+                'IN', lines, notes='افزایش سریع موجودی'
+            )
+            
+            if not success:
+                QMessageBox.critical(self, 'خطا', f'خطا در افزایش موجودی:\n{error}')
+                return
+                
+            self.parent_callback() # رفرش جدول
+        except Exception as e:
+            QMessageBox.critical(self, 'خطا', f'خطای غیرمنتظره:\n{str(e)}')
+    
+    def decrease_stock(self):
+        """کاهش موجودی با تایید کاربر و ثبت تراکنش واقعی"""
+        # چک کردن موجودی از دیتابیس
+        item = Database.query('SELECT qty FROM items WHERE id = ?', (self.item_id,))
+        if not item or item[0]['qty'] < 1:
+            QMessageBox.warning(self, 'هشدار', 'موجودی صفر است و قابل کاهش نیست.')
+            return
+        
+        # گرفتن تایید از کاربر
+        reply = QMessageBox.question(
+            self, 'تأیید کاهش موجودی',
+            f'آیا از کاهش موجودی «{self.item_name}» اطمینان دارید؟\n'
+            f'موجودی جدید: {item[0]["qty"] - 1}',
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply != QMessageBox.Yes:
+            return
+        
+        try:
+            lines = [(self.item_id, 1)]
+            success, error, _ = InventoryService.register_transactions(
+                'OUT', lines, person='کاهش سریع', phone='', notes='کاهش سریع موجودی'
+            )
+            
+            if not success:
+                QMessageBox.critical(self, 'خطا', f'خطا در کاهش موجودی:\n{error}')
+                return
+                
+            self.parent_callback() # رفرش جدول
+        except Exception as e:
+            QMessageBox.critical(self, 'خطا', f'خطای غیرمنتظره:\n{str(e)}')
+
+
 class ItemDialog(QDialog):
     def __init__(self, parent=None, item_id=None):
         super().__init__(parent)
         self.item_id = item_id
         self.setWindowTitle('کالا جدید' if item_id is None else 'ویرایش کالا')
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(550)
         layout = QFormLayout(self)
+        layout.setSpacing(12)
         
         self.name_edit = QLineEdit()
         self.sku_edit = QLineEdit()
@@ -68,9 +170,11 @@ class ItemDialog(QDialog):
         save_btn.setProperty('class', 'accent')
         save_btn.clicked.connect(self.save)
         cancel_btn = QPushButton('انصراف')
+        cancel_btn.setProperty('class', 'secondary')
         cancel_btn.clicked.connect(self.reject)
-        btn_layout.addWidget(save_btn)
+        btn_layout.addStretch()
         btn_layout.addWidget(cancel_btn)
+        btn_layout.addWidget(save_btn)
         layout.addRow(btn_layout)
         
         if item_id:
@@ -136,8 +240,7 @@ class ItemDialog(QDialog):
                 Database.execute('''
                     UPDATE items SET name=?, sku=?, barcode=?, category_id=?, brand_id=?,
                     model=?, specs=?, qty=?, min_stock=?, buy_price=?, sell_price=?,
-                    location=?, notes=?
-                    WHERE id=?
+                    location=?, notes=? WHERE id=?
                 ''', (
                     name, self.sku_edit.text().strip() or None, barcode, category_id, brand_id,
                     self.model_edit.text().strip() or None, self.specs_edit.toPlainText().strip() or None,
@@ -173,7 +276,8 @@ class ItemsPage(QWidget):
         super().__init__()
         
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
         
         # Header
         header = QHBoxLayout()
@@ -182,7 +286,6 @@ class ItemsPage(QWidget):
         header.addWidget(title)
         header.addStretch()
         
-        # Buttons Row 1
         new_btn = QPushButton('کالا جدید')
         new_btn.setProperty('class', 'accent')
         new_btn.clicked.connect(self.add_item)
@@ -205,7 +308,7 @@ class ItemsPage(QWidget):
         
         layout.addLayout(header)
         
-        # Buttons Row 2
+        # Import / Export Row
         import_export_layout = QHBoxLayout()
         import_export_layout.addStretch()
         
@@ -236,26 +339,30 @@ class ItemsPage(QWidget):
         
         # Table
         self.table = QTableWidget()
-        self.table.setColumnCount(10)
+        self.table.setColumnCount(11) # افزایش تعداد ستون‌ها برای دکمه‌ها
         self.table.setHorizontalHeaderLabels([
             'نام', 'SKU', 'بارکد', 'دسته‌بندی', 'برند', 'موجودی',
-            'حداقل', 'محل', 'قیمت خرید', 'قیمت فروش'
+            'عملیات سریع', 'حداقل', 'محل', 'قیمت خرید', 'قیمت فروش'
         ])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.doubleClicked.connect(self.edit_item)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.setAlternatingRowColors(True)
         
         layout.addWidget(self.table)
         
         self.load_items()
     
     def load_items(self):
-        """Load items into table"""
+        """بارگذاری کالاها با رفع باگ امنیتی در جستجو"""
         search = self.search_edit.text().strip()
         where = ''
         
         if search:
-            where = f"AND (i.name LIKE '%{search}%' OR i.barcode LIKE '%{search}%' OR i.model LIKE '%{search}%' OR i.sku LIKE '%{search}%')"
+            # 🔴 رفع باگ SQL Injection: جایگزینی تک کوت برای جلوگیری از کرش
+            safe_search = search.replace("'", "''") 
+            where = f"AND (i.name LIKE '%{safe_search}%' OR i.barcode LIKE '%{safe_search}%' OR i.model LIKE '%{safe_search}%' OR i.sku LIKE '%{safe_search}%')"
         
         items = InventoryService.get_items(where_clause=where)
         
@@ -268,23 +375,32 @@ class ItemsPage(QWidget):
             self.table.setItem(row_idx, 3, QTableWidgetItem(item['category']))
             self.table.setItem(row_idx, 4, QTableWidgetItem(item['brand']))
             self.table.setItem(row_idx, 5, QTableWidgetItem(str(item['qty'])))
-            self.table.setItem(row_idx, 6, QTableWidgetItem(str(item['min_stock'])))
-            self.table.setItem(row_idx, 7, QTableWidgetItem(item['location'] or ''))
-            self.table.setItem(row_idx, 8, QTableWidgetItem(str(item['buy_price'] or '')))
-            self.table.setItem(row_idx, 9, QTableWidgetItem(str(item['sell_price'] or '')))
+            
+            # 🔴 اضافه کردن دکمه‌های (+ / -) به جدول
+            action_widget = QuickActionWidget(
+                item['id'], 
+                item['name'], 
+                item['qty'],
+                self.load_items
+            )
+            self.table.setCellWidget(row_idx, 6, action_widget)
+            
+            self.table.setItem(row_idx, 7, QTableWidgetItem(str(item['min_stock'])))
+            self.table.setItem(row_idx, 8, QTableWidgetItem(item['location'] or ''))
+            self.table.setItem(row_idx, 9, QTableWidgetItem(str(item['buy_price'] or '')))
+            self.table.setItem(row_idx, 10, QTableWidgetItem(str(item['sell_price'] or '')))
             
             self.table.item(row_idx, 0).setData(Qt.UserRole, item['id'])
         
         self.table.resizeColumnsToContents()
+        self.table.setColumnWidth(6, 80) # عرض ثابت برای دکمه‌ها
     
     def add_item(self):
-        """Add new item"""
         dialog = ItemDialog(self)
         if dialog.exec():
             self.load_items()
     
     def edit_item(self):
-        """Edit selected item"""
         row = self.table.currentRow()
         if row < 0:
             QMessageBox.warning(self, 'هشدار', 'لطفاً یک ردیف را انتخاب کنید')
@@ -296,7 +412,6 @@ class ItemsPage(QWidget):
             self.load_items()
     
     def delete_item(self):
-        """Delete selected item (soft delete)"""
         row = self.table.currentRow()
         if row < 0:
             QMessageBox.warning(self, 'هشدار', 'لطفاً یک ردیف را انتخاب کنید')
@@ -317,9 +432,8 @@ class ItemsPage(QWidget):
             self.load_items()
     
     def clear_all_items(self):
-        """Clear all items (soft delete all)"""
         reply = QMessageBox.warning(
-            self, 'هشدار',
+            self, 'هشدار شدید',
             'آیا از پاک کردن تمام کالاها اطمینان دارید؟\n'
             'این عملیات همه کالاها را غیرفعال می‌کند.',
             QMessageBox.Yes | QMessageBox.No
@@ -335,7 +449,6 @@ class ItemsPage(QWidget):
                 QMessageBox.critical(self, 'خطا', f'خطا در پاک کردن:\n{str(e)}')
     
     def import_from_excel(self):
-        """Import items from Excel file"""
         path, _ = QFileDialog.getOpenFileName(
             self, 'انتخاب فایل اکسل', '',
             'Excel Files (*.xlsx *.xls)'
@@ -345,15 +458,10 @@ class ItemsPage(QWidget):
             return
         
         try:
-            # Read Excel file
             df = pd.read_excel(path)
-            
-            # Expected columns (flexible)
-            required_cols = ['name', 'barcode']
-            
-            # Check if required columns exist (case-insensitive)
             df.columns = df.columns.str.lower().str.strip()
             
+            required_cols = ['name', 'barcode']
             if not all(col in df.columns for col in required_cols):
                 QMessageBox.warning(
                     self, 'خطا',
@@ -361,7 +469,6 @@ class ItemsPage(QWidget):
                 )
                 return
             
-            # Import rows
             imported = 0
             duplicates = 0
             errors = []
@@ -374,17 +481,11 @@ class ItemsPage(QWidget):
                     if not name or not barcode:
                         continue
                     
-                    # Check for duplicate barcode
-                    existing = Database.query(
-                        'SELECT id FROM items WHERE barcode = ?',
-                        (barcode,)
-                    )
-                    
+                    existing = Database.query('SELECT id FROM items WHERE barcode = ?', (barcode,))
                     if existing:
                         duplicates += 1
                         continue
                     
-                    # Prepare data with defaults
                     sku = str(row.get('sku', '')).strip() or None
                     category_name = str(row.get('category', '')).strip()
                     brand_name = str(row.get('brand', '')).strip()
@@ -397,45 +498,24 @@ class ItemsPage(QWidget):
                     location = str(row.get('location', '')).strip() or None
                     notes = str(row.get('notes', '')).strip() or None
                     
-                    # Find or create category
                     category_id = None
                     if category_name:
-                        cat_result = Database.query(
-                            'SELECT id FROM categories WHERE name = ?',
-                            (category_name,)
-                        )
+                        cat_result = Database.query('SELECT id FROM categories WHERE name = ?', (category_name,))
                         if cat_result:
                             category_id = cat_result[0]['id']
                         else:
-                            Database.execute(
-                                'INSERT INTO categories(name) VALUES(?)',
-                                (category_name,)
-                            )
-                            category_id = Database.scalar(
-                                'SELECT id FROM categories WHERE name = ?',
-                                (category_name,)
-                            )
+                            Database.execute('INSERT INTO categories(name) VALUES(?)', (category_name,))
+                            category_id = Database.scalar('SELECT id FROM categories WHERE name = ?', (category_name,))
                     
-                    # Find or create brand
                     brand_id = None
                     if brand_name:
-                        brand_result = Database.query(
-                            'SELECT id FROM brands WHERE name = ?',
-                            (brand_name,)
-                        )
+                        brand_result = Database.query('SELECT id FROM brands WHERE name = ?', (brand_name,))
                         if brand_result:
                             brand_id = brand_result[0]['id']
                         else:
-                            Database.execute(
-                                'INSERT INTO brands(name) VALUES(?)',
-                                (brand_name,)
-                            )
-                            brand_id = Database.scalar(
-                                'SELECT id FROM brands WHERE name = ?',
-                                (brand_name,)
-                            )
+                            Database.execute('INSERT INTO brands(name) VALUES(?)', (brand_name,))
+                            brand_id = Database.scalar('SELECT id FROM brands WHERE name = ?', (brand_name,))
                     
-                    # Insert item
                     now = PersianDate.now()
                     Database.execute('''
                         INSERT INTO items(
@@ -453,18 +533,11 @@ class ItemsPage(QWidget):
                 except Exception as e:
                     errors.append(f'ردیف {idx + 2}: {str(e)}')
             
-            # Show result
-            message = f'ورود انجام شد:\n'
-            message += f'- وارد شده: {imported}\n'
-            message += f'- تکراری: {duplicates}\n'
+            message = f'ورود انجام شد:\n• وارد شده: {imported}\n• تکراری: {duplicates}'
             if errors:
-                message += f'- خطا: {len(errors)}\n\n'
-                message += '\n'.join(errors[:5])
-                if len(errors) > 5:
-                    message += f'\n... و {len(errors) - 5} خطای دیگر'
+                message += f'\n• خطا: {len(errors)}\n\n' + '\n'.join(errors[:5])
             
             QMessageBox.information(self, 'نتیجه ورود', message)
-            
             Database.audit('Import from Excel', f'Imported: {imported}, Duplicates: {duplicates}')
             self.load_items()
             
@@ -472,7 +545,6 @@ class ItemsPage(QWidget):
             QMessageBox.critical(self, 'خطا', f'خطا در خواندن فایل اکسل:\n{str(e)}')
     
     def export_excel(self):
-        """Export items to Excel"""
         items = InventoryService.get_items()
         data = [dict(item) for item in items]
         
@@ -483,5 +555,4 @@ class ItemsPage(QWidget):
             QMessageBox.critical(self, 'خطا', f'خطا در ذخیره فایل:\n{str(e)}')
     
     def refresh(self):
-        """Refresh page"""
         self.load_items()
