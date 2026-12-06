@@ -9,20 +9,17 @@ from services.inventory import InventoryService
 from services.barcode import BarcodeService
 from services.export import ExportService
 from utils.pdate import PersianDate
+import pandas as pd
 
 
 class ItemDialog(QDialog):
-    """Dialog for adding/editing items"""
-    
     def __init__(self, parent=None, item_id=None):
         super().__init__(parent)
         self.item_id = item_id
         self.setWindowTitle('کالا جدید' if item_id is None else 'ویرایش کالا')
         self.setMinimumWidth(500)
-        
         layout = QFormLayout(self)
         
-        # Form fields
         self.name_edit = QLineEdit()
         self.sku_edit = QLineEdit()
         self.barcode_edit = QLineEdit()
@@ -44,7 +41,6 @@ class ItemDialog(QDialog):
         self.notes_edit = QTextEdit()
         self.notes_edit.setMaximumHeight(80)
         
-        # Load categories and brands
         self.category_combo.addItem('-- انتخاب کنید --', 0)
         for cat in Database.query('SELECT id, name FROM categories ORDER BY name'):
             self.category_combo.addItem(cat['name'], cat['id'])
@@ -53,7 +49,6 @@ class ItemDialog(QDialog):
         for brand in Database.query('SELECT id, name FROM brands ORDER BY name'):
             self.brand_combo.addItem(brand['name'], brand['id'])
         
-        # Add fields to form
         layout.addRow('نام *:', self.name_edit)
         layout.addRow('SKU:', self.sku_edit)
         layout.addRow('بارکد:', self.barcode_edit)
@@ -68,28 +63,23 @@ class ItemDialog(QDialog):
         layout.addRow('محل انبار:', self.location_edit)
         layout.addRow('یادداشت:', self.notes_edit)
         
-        # Buttons
         btn_layout = QHBoxLayout()
         save_btn = QPushButton('ذخیره')
         save_btn.setProperty('class', 'accent')
         save_btn.clicked.connect(self.save)
         cancel_btn = QPushButton('انصراف')
         cancel_btn.clicked.connect(self.reject)
-        
         btn_layout.addWidget(save_btn)
         btn_layout.addWidget(cancel_btn)
         layout.addRow(btn_layout)
         
-        # Load existing item
         if item_id:
             self.load_item()
     
     def load_item(self):
-        """Load existing item data"""
         item = Database.query('SELECT * FROM items WHERE id = ?', (self.item_id,))
         if not item:
             return
-        
         item = item[0]
         self.name_edit.setText(item['name'] or '')
         self.sku_edit.setText(item['sku'] or '')
@@ -103,7 +93,6 @@ class ItemDialog(QDialog):
         self.location_edit.setText(item['location'] or '')
         self.notes_edit.setPlainText(item['notes'] or '')
         
-        # Set combo boxes
         if item['category_id']:
             idx = self.category_combo.findData(item['category_id'])
             if idx >= 0:
@@ -115,7 +104,6 @@ class ItemDialog(QDialog):
                 self.brand_combo.setCurrentIndex(idx)
     
     def save(self):
-        """Save item"""
         name = self.name_edit.text().strip()
         if not name:
             QMessageBox.warning(self, 'خطا', 'نام کالا الزامی است')
@@ -125,7 +113,6 @@ class ItemDialog(QDialog):
         if not barcode:
             barcode = BarcodeService.generate_barcode_number()
         
-        # Check barcode uniqueness
         existing = Database.query(
             'SELECT id FROM items WHERE barcode = ? AND id != ?',
             (barcode, self.item_id or 0)
@@ -146,7 +133,6 @@ class ItemDialog(QDialog):
         
         try:
             if self.item_id:
-                # Update
                 Database.execute('''
                     UPDATE items SET name=?, sku=?, barcode=?, category_id=?, brand_id=?,
                     model=?, specs=?, qty=?, min_stock=?, buy_price=?, sell_price=?,
@@ -162,7 +148,6 @@ class ItemDialog(QDialog):
                 ))
                 Database.audit('Update Item', f'ID: {self.item_id}, Name: {name}')
             else:
-                # Insert
                 Database.execute('''
                     INSERT INTO items(name, sku, barcode, category_id, brand_id, model, specs,
                     qty, min_stock, buy_price, sell_price, location, notes, active, created_at)
@@ -184,8 +169,6 @@ class ItemDialog(QDialog):
 
 
 class ItemsPage(QWidget):
-    """Items management page"""
-    
     def __init__(self):
         super().__init__()
         
@@ -199,7 +182,7 @@ class ItemsPage(QWidget):
         header.addWidget(title)
         header.addStretch()
         
-        # Buttons
+        # Buttons Row 1
         new_btn = QPushButton('کالا جدید')
         new_btn.setProperty('class', 'accent')
         new_btn.clicked.connect(self.add_item)
@@ -211,16 +194,33 @@ class ItemsPage(QWidget):
         delete_btn.setProperty('class', 'danger')
         delete_btn.clicked.connect(self.delete_item)
         
-        excel_btn = QPushButton('خروجی Excel')
-        excel_btn.setProperty('class', 'secondary')
-        excel_btn.clicked.connect(self.export_excel)
+        clear_all_btn = QPushButton('پاک کردن همه')
+        clear_all_btn.setProperty('class', 'danger')
+        clear_all_btn.clicked.connect(self.clear_all_items)
         
         header.addWidget(new_btn)
         header.addWidget(edit_btn)
         header.addWidget(delete_btn)
-        header.addWidget(excel_btn)
+        header.addWidget(clear_all_btn)
         
         layout.addLayout(header)
+        
+        # Buttons Row 2
+        import_export_layout = QHBoxLayout()
+        import_export_layout.addStretch()
+        
+        import_excel_btn = QPushButton('ورود از اکسل')
+        import_excel_btn.setProperty('class', 'secondary')
+        import_excel_btn.clicked.connect(self.import_from_excel)
+        
+        excel_btn = QPushButton('خروجی Excel')
+        excel_btn.setProperty('class', 'secondary')
+        excel_btn.clicked.connect(self.export_excel)
+        
+        import_export_layout.addWidget(import_excel_btn)
+        import_export_layout.addWidget(excel_btn)
+        
+        layout.addLayout(import_export_layout)
         
         # Search
         search_layout = QHBoxLayout()
@@ -238,7 +238,7 @@ class ItemsPage(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(10)
         self.table.setHorizontalHeaderLabels([
-            'نام', 'SKU', 'بارکد', 'دسته‌بندی', 'برند', 'موجودی', 
+            'نام', 'SKU', 'بارکد', 'دسته‌بندی', 'برند', 'موجودی',
             'حداقل', 'محل', 'قیمت خرید', 'قیمت فروش'
         ])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -273,7 +273,6 @@ class ItemsPage(QWidget):
             self.table.setItem(row_idx, 8, QTableWidgetItem(str(item['buy_price'] or '')))
             self.table.setItem(row_idx, 9, QTableWidgetItem(str(item['sell_price'] or '')))
             
-            # Store item ID in row
             self.table.item(row_idx, 0).setData(Qt.UserRole, item['id'])
         
         self.table.resizeColumnsToContents()
@@ -316,6 +315,161 @@ class ItemsPage(QWidget):
             Database.execute('UPDATE items SET active = 0 WHERE id = ?', (item_id,))
             Database.audit('Delete Item', f'ID: {item_id}, Name: {item_name}')
             self.load_items()
+    
+    def clear_all_items(self):
+        """Clear all items (soft delete all)"""
+        reply = QMessageBox.warning(
+            self, 'هشدار',
+            'آیا از پاک کردن تمام کالاها اطمینان دارید؟\n'
+            'این عملیات همه کالاها را غیرفعال می‌کند.',
+            QMessageBox.Yes | QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
+            try:
+                Database.execute('UPDATE items SET active = 0 WHERE active = 1')
+                Database.audit('Clear All Items', 'All items set to inactive')
+                self.load_items()
+                QMessageBox.information(self, 'موفق', 'تمام کالاها پاک شدند')
+            except Exception as e:
+                QMessageBox.critical(self, 'خطا', f'خطا در پاک کردن:\n{str(e)}')
+    
+    def import_from_excel(self):
+        """Import items from Excel file"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'انتخاب فایل اکسل', '',
+            'Excel Files (*.xlsx *.xls)'
+        )
+        
+        if not path:
+            return
+        
+        try:
+            # Read Excel file
+            df = pd.read_excel(path)
+            
+            # Expected columns (flexible)
+            required_cols = ['name', 'barcode']
+            
+            # Check if required columns exist (case-insensitive)
+            df.columns = df.columns.str.lower().str.strip()
+            
+            if not all(col in df.columns for col in required_cols):
+                QMessageBox.warning(
+                    self, 'خطا',
+                    f'فایل اکسل باید حداقل ستون‌های زیر را داشته باشد:\n{", ".join(required_cols)}'
+                )
+                return
+            
+            # Import rows
+            imported = 0
+            duplicates = 0
+            errors = []
+            
+            for idx, row in df.iterrows():
+                try:
+                    name = str(row.get('name', '')).strip()
+                    barcode = str(row.get('barcode', '')).strip()
+                    
+                    if not name or not barcode:
+                        continue
+                    
+                    # Check for duplicate barcode
+                    existing = Database.query(
+                        'SELECT id FROM items WHERE barcode = ?',
+                        (barcode,)
+                    )
+                    
+                    if existing:
+                        duplicates += 1
+                        continue
+                    
+                    # Prepare data with defaults
+                    sku = str(row.get('sku', '')).strip() or None
+                    category_name = str(row.get('category', '')).strip()
+                    brand_name = str(row.get('brand', '')).strip()
+                    model = str(row.get('model', '')).strip() or None
+                    specs = str(row.get('specs', '')).strip() or None
+                    qty = int(row.get('qty', 0)) if pd.notna(row.get('qty')) else 0
+                    min_stock = int(row.get('min_stock', 1)) if pd.notna(row.get('min_stock')) else 1
+                    buy_price = int(row.get('buy_price', 0)) if pd.notna(row.get('buy_price')) else None
+                    sell_price = int(row.get('sell_price', 0)) if pd.notna(row.get('sell_price')) else None
+                    location = str(row.get('location', '')).strip() or None
+                    notes = str(row.get('notes', '')).strip() or None
+                    
+                    # Find or create category
+                    category_id = None
+                    if category_name:
+                        cat_result = Database.query(
+                            'SELECT id FROM categories WHERE name = ?',
+                            (category_name,)
+                        )
+                        if cat_result:
+                            category_id = cat_result[0]['id']
+                        else:
+                            Database.execute(
+                                'INSERT INTO categories(name) VALUES(?)',
+                                (category_name,)
+                            )
+                            category_id = Database.scalar(
+                                'SELECT id FROM categories WHERE name = ?',
+                                (category_name,)
+                            )
+                    
+                    # Find or create brand
+                    brand_id = None
+                    if brand_name:
+                        brand_result = Database.query(
+                            'SELECT id FROM brands WHERE name = ?',
+                            (brand_name,)
+                        )
+                        if brand_result:
+                            brand_id = brand_result[0]['id']
+                        else:
+                            Database.execute(
+                                'INSERT INTO brands(name) VALUES(?)',
+                                (brand_name,)
+                            )
+                            brand_id = Database.scalar(
+                                'SELECT id FROM brands WHERE name = ?',
+                                (brand_name,)
+                            )
+                    
+                    # Insert item
+                    now = PersianDate.now()
+                    Database.execute('''
+                        INSERT INTO items(
+                            name, sku, barcode, category_id, brand_id, model, specs,
+                            qty, min_stock, buy_price, sell_price, location, notes,
+                            active, created_at
+                        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    ''', (
+                        name, sku, barcode, category_id, brand_id, model, specs,
+                        qty, min_stock, buy_price, sell_price, location, notes, now
+                    ))
+                    
+                    imported += 1
+                    
+                except Exception as e:
+                    errors.append(f'ردیف {idx + 2}: {str(e)}')
+            
+            # Show result
+            message = f'ورود انجام شد:\n'
+            message += f'- وارد شده: {imported}\n'
+            message += f'- تکراری: {duplicates}\n'
+            if errors:
+                message += f'- خطا: {len(errors)}\n\n'
+                message += '\n'.join(errors[:5])
+                if len(errors) > 5:
+                    message += f'\n... و {len(errors) - 5} خطای دیگر'
+            
+            QMessageBox.information(self, 'نتیجه ورود', message)
+            
+            Database.audit('Import from Excel', f'Imported: {imported}, Duplicates: {duplicates}')
+            self.load_items()
+            
+        except Exception as e:
+            QMessageBox.critical(self, 'خطا', f'خطا در خواندن فایل اکسل:\n{str(e)}')
     
     def export_excel(self):
         """Export items to Excel"""
